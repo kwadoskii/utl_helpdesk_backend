@@ -38,7 +38,7 @@ const settingsSchema = new mongoose.Schema(
       },
       defaultPriority: {
         type: String,
-        enum: ["Low", "Medium", "High", "Critical"],
+        enum: ["Low", "Medium", "High", "Urgent"],
         default: "Medium",
       },
       maxFileSizeMB: {

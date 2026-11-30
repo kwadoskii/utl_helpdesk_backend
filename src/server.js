@@ -12,6 +12,7 @@ import ticketRoutes from "./routes/tickets.js";
 import knowledgeRoutes from "./routes/knowledge.js";
 import notificationRoutes from "./routes/notification.js";
 import settingRoutes from "./routes/setting.js";
+import configRoutes from "./routes/config.js";
 
 const app = express();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -52,6 +53,7 @@ app.use("/api/tickets", requireAuth, ticketRoutes);
 app.use("/api/knowledge", requireAuth, knowledgeRoutes);
 app.use("/api/notifications", requireAuth, notificationRoutes);
 app.use("/api/settings", requireAuth, settingRoutes);
+app.use("/api/config", requireAuth, configRoutes);
 
 app.use((err, _req, res, _next) => {
   console.error(err);

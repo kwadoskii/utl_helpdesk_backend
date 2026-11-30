@@ -213,7 +213,7 @@ router.put("/general", requireSupport, async (req, res) => {
     }
 
     if (defaultPriority !== undefined) {
-      if (!["Low", "Medium", "High", "Critical"].includes(defaultPriority)) {
+      if (!["Low", "Medium", "High", "Urgent"].includes(defaultPriority)) {
         return res.status(400).json({
           message: "Invalid default ticket priority.",
         });
