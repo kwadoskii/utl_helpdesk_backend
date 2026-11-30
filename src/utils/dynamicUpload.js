@@ -37,24 +37,24 @@ export const dynamicUpload = async (req, res, next) => {
         .filter(Boolean),
     );
 
-    const storage = multer.diskStorage({
-      destination: (_req, _file, cb) => {
-        cb(null, uploadPath);
-      },
+    // const storage = multer.diskStorage({
+    //   destination: (_req, _file, cb) => {
+    //     cb(null, uploadPath);
+    //   },
 
-      filename: (_req, file, cb) => {
-        cb(null, randomUUID() + path.extname(file.originalname).toLowerCase());
-      },
-    });
+    //   filename: (_req, file, cb) => {
+    //     cb(null, randomUUID() + path.extname(file.originalname).toLowerCase());
+    //   },
+    // });
+
+    const storage = multer.memoryStorage();
 
     const uploadMiddleware = multer({
       storage,
-
       limits: {
         fileSize: maxMB * 1024 * 1024,
         files: MAX_FILES,
       },
-
       fileFilter: (_req, file, cb) => {
         if (!allowed.has(file.mimetype)) {
           const error = new Error(`Unsupported attachment type: ${file.originalname}`);

@@ -5,6 +5,12 @@ import Ticket from "../models/Ticket.js";
 import { requireSupport } from "../middleware/auth.js";
 import { notifySupportTeam, notifyTicketParticipants } from "../services/notificationService.js";
 import { dynamicUpload } from "../utils/dynamicUpload.js";
+import {
+  uploadToSharePoint,
+  deleteSharePointFile,
+  downloadSharePointFile,
+} from "../services/sharepoint.js";
+import { Readable } from "node:stream";
 const router = Router();
 
 const fileMeta = (files) =>
@@ -14,6 +20,7 @@ const fileMeta = (files) =>
     mimeType: f.mimetype,
     size: f.size,
   }));
+
 const canRead = (t, u) =>
   u.roles?.includes("Support.Agent") ||
   u.groups?.includes(process.env.IT_SUPPORT_GROUP_ID) ||
@@ -25,6 +32,7 @@ router.get("/", async (req, res, next) => {
     const support =
       req.user.roles.includes("Support.Agent") ||
       req.user.groups.includes(process.env.IT_SUPPORT_GROUP_ID);
+
     const filter = support ? {} : { requesterId: req.user.id };
     if (req.query.mine === "true") filter.requesterId = req.user.id;
     if (req.query.assigned === "true") {
@@ -83,10 +91,16 @@ router.get("/metrics", requireSupport, async (_req, res, next) => {
 });
 
 router.post("/", dynamicUpload, async (req, res, next) => {
+  let ticket;
+  const uploadedAttachments = [];
+
   try {
     const { subject, description, department, category, priority } = req.body;
+    const files = req.files || [];
+
     if (!subject?.trim() || !description?.trim())
       return res.status(400).json({ message: "Subject and description are required." });
+
     const t = await Ticket.create({
       subject: subject.trim(),
       description: description.trim(),
@@ -102,10 +116,18 @@ router.post("/", dynamicUpload, async (req, res, next) => {
           authorName: req.user.name || req.user.email,
           authorEmail: req.user.email,
           body: description.trim(),
-          attachments: fileMeta(req.files || []),
+          attachments: [],
         },
       ],
     });
+
+    for (const file of files) {
+      const attachment = await uploadToSharePoint(file, t.ticketNumber);
+
+      uploadedAttachments.push(attachment);
+    }
+    t.messages[0].attachments = uploadedAttachments;
+    await t.save();
 
     notifySupportTeam({
       excludeUserId: req.user.id,
@@ -119,6 +141,23 @@ router.post("/", dynamicUpload, async (req, res, next) => {
 
     res.status(201).json(t);
   } catch (e) {
+    for (const attachment of uploadedAttachments) {
+      try {
+        await deleteSharePointFile(attachment);
+      } catch (cleanupError) {
+        console.error("SharePoint attachment cleanup failed:", cleanupError);
+      }
+    }
+
+    // Remove the incomplete ticket if it was already created.
+    if (ticket?._id) {
+      try {
+        await Ticket.findByIdAndDelete(ticket._id);
+      } catch (deleteError) {
+        console.error("Incomplete ticket cleanup failed:", deleteError);
+      }
+    }
+
     next(e);
   }
 });
@@ -126,8 +165,10 @@ router.post("/", dynamicUpload, async (req, res, next) => {
 router.get("/:id", async (req, res, next) => {
   try {
     const t = await Ticket.findById(req.params.id);
+
     if (!t) return res.status(404).json({ message: "Ticket not found." });
     if (!canRead(t, req.user)) return res.status(403).json({ message: "Not permitted." });
+
     res.json(t);
   } catch (e) {
     next(e);
@@ -160,13 +201,17 @@ router.post("/:id/messages", dynamicUpload, async (req, res, next) => {
       });
     }
 
+    const attachments = await Promise.all(
+      files.map((file) => uploadToSharePoint(file, t.ticketNumber)),
+    );
+
     t.messages.push({
       authorId: req.user.id,
       authorName: req.user.name || req.user.email,
       authorEmail: req.user.email,
       body,
       isInternalNote: internal,
-      attachments: fileMeta(files),
+      attachments,
     });
 
     if (!t.firstResponseAt && req.user.id !== t.requesterId) t.firstResponseAt = new Date();
@@ -311,6 +356,41 @@ router.patch("/:id/status", requireSupport, async (req, res, next) => {
     res.json(t);
   } catch (e) {
     next(e);
+  }
+});
+
+router.get("/:id/attachments/:storageName", async (req, res, next) => {
+  try {
+    const ticket = await Ticket.findById(req.params.id);
+
+    if (!ticket) {
+      return res.status(404).json({ message: "Ticket not found." });
+    }
+
+    if (!canRead(ticket, req.user)) return res.status(403).json({ message: "Not permitted." });
+
+    const message = ticket.messages.find((m) =>
+      m.attachments.some((a) => a.storageName === req.params.storageName),
+    );
+
+    if (!message) {
+      return res.status(404).json({ message: "Attachment not found." });
+    }
+
+    const attachment = message.attachments.find((a) => a.storageName === req.params.storageName);
+
+    const fileResponse = await downloadSharePointFile(attachment);
+
+    res.setHeader("Content-Type", attachment.mimeType || "application/octet-stream");
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename*=UTF-8''${encodeURIComponent(attachment.originalName)}`,
+    );
+    res.setHeader("Cache-Control", "private, no-store");
+
+    Readable.fromWeb(fileResponse.body).pipe(res);
+  } catch (error) {
+    next(error);
   }
 });
 

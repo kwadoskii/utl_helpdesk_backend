@@ -1,14 +1,28 @@
 import mongoose from "mongoose";
 import { generateTicketNumber } from "../utils/generateTicketNumber.js";
-const attachmentSchema = new mongoose.Schema(
-  {
-    originalName: { type: String, required: true },
-    storageName: { type: String, required: true },
-    mimeType: { type: String, required: true },
-    size: { type: Number, required: true },
+
+const attachmentSchema = new mongoose.Schema({
+  originalName: {
+    type: String,
+    required: false,
   },
-  { _id: true },
-);
+  storageName: {
+    type: String,
+    required: false,
+  },
+  driveItemId: {
+    type: String,
+    required: false,
+  },
+  driveId: {
+    type: String,
+    required: false,
+  },
+  webUrl: String,
+  mimeType: String,
+  size: Number,
+});
+
 const messageSchema = new mongoose.Schema(
   {
     authorId: { type: String, required: true },
@@ -20,6 +34,7 @@ const messageSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
 const ticketSchema = new mongoose.Schema(
   {
     ticketNumber: { type: String, unique: true, index: true },
