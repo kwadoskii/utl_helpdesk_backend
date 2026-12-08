@@ -13,7 +13,7 @@ router.get("/", async (req, res, next) => {
     res.json(
       await KnowledgeArticle.find(filter)
         .select("title slug category summary tags updatedAt")
-        .sort({ updatedAt: -1 })
+        .sort({ createdAt: -1, updatedAt: -1 })
         .limit(100),
     );
   } catch (e) {
