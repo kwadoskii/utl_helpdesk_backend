@@ -2,6 +2,7 @@ import { Router } from "express";
 import mongoose from "mongoose";
 
 import Notification from "../models/Notification.js";
+import notificationEvents from "../services/notificationEvents.js";
 
 const router = Router();
 
@@ -44,6 +45,42 @@ router.get("/unread-count", async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+// GET /notifications/stream
+// Keeps an authenticated connection open and pushes notifications to this user.
+router.get("/stream", (req, res) => {
+  const recipientId = String(req.user.id);
+
+  res.status(200);
+  res.set({
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
+  });
+  res.flushHeaders?.();
+
+  // Tell the client how to reconnect if the connection drops.
+  res.write("retry: 5000\n\n");
+
+  const sendNotification = (notification) => {
+    res.write(`event: notification\n`);
+    res.write(`data: ${JSON.stringify(notification)}\n\n`);
+  };
+
+  const eventName = `user:${recipientId}`;
+  notificationEvents.on(eventName, sendNotification);
+
+  // Keep proxies from closing an otherwise idle connection.
+  const heartbeat = setInterval(() => {
+    res.write(": heartbeat\n\n");
+  }, 25_000);
+
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    notificationEvents.off(eventName, sendNotification);
+  });
 });
 
 router.patch("/:id/read", async (req, res, next) => {

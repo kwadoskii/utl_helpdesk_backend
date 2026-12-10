@@ -4,6 +4,7 @@ import Settings from "../models/Settings.js";
 import { getSupportGroupMembers } from "./microsoftGraphService.js";
 
 import { sendEmail } from "./emailService.js";
+import notificationEvents from "./notificationEvents.js";
 
 const uniqueRecipients = (ids) => [...new Set((ids || []).filter(Boolean).map(String))];
 
@@ -127,7 +128,7 @@ export const notifyUsers = async ({
   const recipientIds = uniqueRecipients(recipients);
   // Save in-app notifications independently of email delivery.
   try {
-    await Notification.insertMany(
+    const savedNotifications = await Notification.insertMany(
       recipientIds.map((recipientId) => ({
         recipientId,
         type,
@@ -137,6 +138,10 @@ export const notifyUsers = async ({
       })),
       { ordered: false },
     );
+
+    for (const notification of savedNotifications) {
+      notificationEvents.emit(`user:${String(notification.recipientId)}`, notification.toObject());
+    }
   } catch (error) {
     console.error("Notification database insert error:", error);
   }
